@@ -150,6 +150,49 @@ with SieblyTradingToolkit() as session:
 
 Run `python examples/crewai_preview.py` for a crew with one reviewer, one preview task and a deterministic local tool selection. Pass the wrappers as an agent's `tools` and disable crew caching to fetch fresh market data. [CrewAI tools](https://docs.crewai.com/en/concepts/tools)
 
+## Sample output (live keyless)
+
+Verified against a local `siebly-sdk-bridge` subprocess with no exchange API keys or LLM keys:
+
+```sh
+siebly-trading-agents compare_quotes '{"symbol":"BTC","exchanges":["kraken","coinbase","gateio","hyperliquid"]}'
+```
+
+```json
+{
+  "bids": [
+    {"exchange": "gateio", "symbol": "BTC/USDT", "price": "48227.4"},
+    {"exchange": "hyperliquid", "symbol": "BTC/USDC", "price": "48193"},
+    {"exchange": "coinbase", "symbol": "BTC/USD", "price": "48179.74"},
+    {"exchange": "kraken", "symbol": "BTC/USD", "price": "48179.5"}
+  ],
+  "asks": [
+    {"exchange": "kraken", "symbol": "BTC/USD", "price": "48179.6"},
+    {"exchange": "coinbase", "symbol": "BTC/USD", "price": "48179.75"},
+    {"exchange": "hyperliquid", "symbol": "BTC/USDC", "price": "48199"},
+    {"exchange": "gateio", "symbol": "BTC/USDT", "price": "48227.5"}
+  ],
+  "quote_basis": "USD/USDT/USDC at parity"
+}
+```
+
+Running `python examples/langgraph_preview.py` executes the LangGraph conditional preview workflow against live Binance market data and returns the SDK-mapped dry-run payload with the Siebly broker prefix preserved:
+
+```json
+{
+  "rounded": {"exchange": "binance", "symbol": "BTC/USDT", "side": "buy", "price": "48234.26", "quantity": "0.0002", "type": "limit"},
+  "risk": {"max_notional_usd": "100", "max_open_orders": 5, "notional_usd": "9.646852", "within_cap": true},
+  "mapped": {
+    "sdk_package": "binance",
+    "client_class": "MainClient",
+    "method": "submitNewOrder",
+    "payload": {"symbol": "BTCUSDT", "side": "BUY", "newClientOrderId": "x-C5MUFJUJlVxHJ1rjPI-RxWBkWz-xM1", "type": "LIMIT", "quantity": "0.0002", "price": "48234.26", "timeInForce": "GTC"}
+  },
+  "dry_run": true,
+  "allowed": true
+}
+```
+
 ## Exchange SDKs
 
 | Venue | npm | GitHub |
