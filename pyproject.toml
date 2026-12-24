@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "siebly-trading-agents"
+version = "0.1.0"
+description = "Guarded trading tools for LangGraph, PydanticAI and CrewAI using the Siebly SDKs"
+authors = [{name = "LostInSpacexoxo"}]
+license = "MIT"
+license-files = ["LICENSE"]
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+  "pydantic>=2.11,<3",
+  "siebly-python-sdk @ git+https://github.com/LostInSpacexoxo/siebly-python-sdk.git@77c2e97efb063daf7d031749433a4ee67d4ee107",
+]
+
+[project.optional-dependencies]
+langgraph = ["langgraph>=1,<2", "langchain-core>=1,<2"]
+pydantic-ai = ["pydantic-ai-slim>=1.100,<2"]
+crewai = ["crewai>=1.15,<2"]
+
+[project.scripts]
+siebly-trading-agents = "siebly_trading_agents.cli:main"
+
+[project.urls]
+Repository = "https://github.com/LostInSpacexoxo/python-siebly-trading-agents"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/siebly_trading_agents"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.12", "mypy>=1.16"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["I"]
+
+[tool.mypy]
+python_version = "3.13"
+check_untyped_defs = true
+files = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
