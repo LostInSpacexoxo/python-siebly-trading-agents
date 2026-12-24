@@ -4,6 +4,7 @@ import json
 import runpy
 import shlex
 import sys
+from inspect import signature
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -82,7 +83,7 @@ def test_wrappers(adapter, client, monkeypatch, tmp_path):
     if adapter == "langgraph" and installed:
         graph = integration.build_preview_graph(SieblyTradingToolkit(client=client))
         request = WorkflowRequest(exchange="binance", symbol="BTC/USDT", quantity="0.1")
-        state = graph.invoke({"request": request})
+        state = graph.invoke({"request": request.model_dump(mode="json")})
         assert state["preview"]["allowed"]
         blocked = graph.invoke(
             {"request": WorkflowRequest(exchange="binance", symbol="BTC/USDT", quantity="10")}
@@ -95,11 +96,11 @@ def test_pydantic_ai(client, monkeypatch):
     if not installed:
 
         class Tool:
-            @staticmethod
-            def from_schema(fn, name, description, schema):
-                return SimpleNamespace(
-                    function=fn, name=name, description=description, schema=schema
-                )
+            def __init__(self, function, *, name, description, takes_ctx):
+                self.function = function
+                self.name = name
+                self.description = description
+                assert not takes_ctx
 
         class Toolset:
             def __class_getitem__(cls, _):
@@ -133,7 +134,7 @@ def test_pydantic_ai(client, monkeypatch):
         result = agent.run_sync("Describe enabled venues.", deps=kit)
         assert json.loads(result.output)["list_exchanges"]["mode"] == "dry-run"
     else:
-        assert "quantity" in tool.schema["properties"]
+        assert "quantity" in signature(tool.function).parameters
         registrations = []
         register_siebly_tools(SimpleNamespace(toolset=lambda **kwargs: registrations.append))
         bound = registrations[0](SimpleNamespace(deps=kit))
@@ -152,3 +153,20 @@ def test_example(adapter, monkeypatch, tmp_path, capsys):
     )
     runpy.run_path(str(EXAMPLES / f"{adapter}_preview.py"), run_name="__main__")
     assert "dry_run" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("adapter", "dependency", "extra"),
+    [
+        ("crewai", "crewai.tools", "crewai"),
+        ("pydantic_ai", "pydantic_ai", "pydantic-ai"),
+        ("langgraph", "langchain_core.tools", "langgraph"),
+    ],
+)
+def test_missing_framework_names_extra(adapter, dependency, extra, monkeypatch):
+    module_name = "siebly_trading_agents." + adapter
+    monkeypatch.delitem(sys.modules, module_name, raising=False)
+    monkeypatch.setitem(sys.modules, dependency, None)
+    with pytest.raises(ImportError) as caught:
+        importlib.import_module(module_name)
+    assert f"siebly-trading-agents[{extra}]" in str(caught.value)

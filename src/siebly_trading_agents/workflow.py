@@ -27,22 +27,26 @@ class StepOutput(TypedDict, total=False):
     preview: Result
 
 
-class WorkflowState(StepOutput):
+class WorkflowInput(TypedDict):
     request: WorkflowRequest
+
+
+class WorkflowState(StepOutput, WorkflowInput):
+    pass
 
 
 class PreviewWorkflow:
     def __init__(self, toolkit: SieblyTradingToolkit):
         self.toolkit = toolkit
 
-    def quote(self, state: WorkflowState) -> StepOutput:
-        r = state["request"]
+    def quote(self, state: WorkflowInput) -> WorkflowState:
+        r = WorkflowRequest.model_validate(state["request"])
         rows = self.toolkit.get_best_quote(r.symbol, [r.exchange], r.market)["results"]
         value = rows[0].get("value", {}) if rows else {}
         price = value.get("ask" if r.side == "buy" else "bid")
         if price is None:
             raise RiskError("No executable quote for the selected venue and side")
-        return {"quote": value, "price": price}
+        return {"request": r, "quote": value, "price": price}
 
     def slippage(self, state: WorkflowState) -> StepOutput:
         r = state["request"]

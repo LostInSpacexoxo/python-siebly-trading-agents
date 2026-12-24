@@ -11,7 +11,7 @@ except ImportError as exc:
 
 from .catalog import tool_specs
 from .toolkit import SieblyTradingToolkit
-from .workflow import PreviewWorkflow, WorkflowState
+from .workflow import PreviewWorkflow, WorkflowInput, WorkflowState
 
 
 def build_tools(toolkit: SieblyTradingToolkit) -> list[StructuredTool]:
@@ -27,7 +27,7 @@ def build_tools(toolkit: SieblyTradingToolkit) -> list[StructuredTool]:
 def build_preview_graph(toolkit: SieblyTradingToolkit) -> CompiledStateGraph:
     """Compile the quote → depth → rounding → gate → preview graph."""
     steps = PreviewWorkflow(toolkit)
-    graph = StateGraph(WorkflowState)
+    graph = StateGraph(WorkflowState, input_schema=WorkflowInput)
     graph.add_sequence(
         [
             ("fetch_quote", steps.quote),
