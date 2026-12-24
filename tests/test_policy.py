@@ -90,3 +90,43 @@ def test_gate_rejects_before_placement(client, kwargs):
     with pytest.raises(RiskError):
         kit.place_guarded_order(**ORDER)
     client.place_order.assert_not_called()
+
+
+def test_explicit_rejection_releases_submission_slot(client):
+    from siebly_sdk import BridgeRpcError
+
+    client.place_order.side_effect = BridgeRpcError(
+        -32003, "Open-order cap", "placement", {"submitted": False}
+    )
+    kit = SieblyTradingToolkit(client=client, live=True)
+    with pytest.raises(BridgeRpcError):
+        kit.place_guarded_order(**ORDER, confirm_live=True)
+    assert kit.list_exchanges()["used_orders"] == 0
+
+
+@pytest.mark.parametrize(
+    "changes", [{"mode": "dry-run"}, {"max_open_orders": 6}, {"max_notional_usd": "101"}]
+)
+def test_bridge_must_enforce_live_caps(client, changes):
+    from siebly_sdk import models as m
+
+    health = client.health().model_dump(mode="json")
+    if "mode" in changes:
+        health.update(changes)
+    else:
+        health["caps"].update(changes)
+    client.health.return_value = m.Health.model_validate(health)
+    with pytest.raises(RiskError):
+        SieblyTradingToolkit(client=client, live=True).place_guarded_order(
+            **ORDER, confirm_live=True
+        )
+    client.place_order.assert_not_called()
+
+
+def test_handle_is_scoped_to_issuer(client):
+    first = SieblyTradingToolkit(client=client)
+    second = SieblyTradingToolkit(client=client)
+    handle = first.place_guarded_order(**ORDER)["managed_id"]
+    with pytest.raises(RiskError):
+        second.cancel_managed_order(handle)
+    client.cancel_order.assert_not_called()

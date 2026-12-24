@@ -50,8 +50,8 @@ def test_comparison_preserves_partial_errors(client):
         {"spread_bps": None},
         {"slippage_vs_best_bps": None},
         {"fully_filled": False},
-        {"slippage_vs_best_bps": Decimal("60")},
-        {"spread_bps": Decimal("-1")},
+        {"slippage_vs_best_bps": Decimal(60)},
+        {"spread_bps": Decimal(-1)},
     ],
 )
 def test_bad_depth_blocks_orders(client, changes):

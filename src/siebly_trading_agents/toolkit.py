@@ -4,14 +4,14 @@ import os
 import shlex
 from collections import defaultdict
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from threading import RLock
 from types import TracebackType
 from typing import Annotated, Any, Self
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, validate_call
-from siebly_sdk import SieblyClient
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, WithJsonSchema, validate_call
+from siebly_sdk import BridgeRpcError, SieblyClient
 from siebly_sdk import models as m
 
 HYPERLIQUID_NOTICE = (
@@ -19,6 +19,10 @@ HYPERLIQUID_NOTICE = (
     "main-wallet approval for a 0.1% builder fee."
 )
 type Result = dict[str, Any]
+type Amount = Annotated[
+    m.Amount,
+    WithJsonSchema({"type": "string", "description": "Positive decimal amount, e.g. 0.001"}),
+]
 type PairOrBase = Annotated[
     str, Field(max_length=80, pattern=r"^[A-Za-z0-9]+(/[A-Za-z0-9]+(:[A-Za-z0-9]+)?)?$")
 ]
@@ -136,9 +140,11 @@ class SieblyTradingToolkit:
             row = item.model_dump(mode="json")
             if isinstance(item, m.VenueValue):
                 bid, ask = item.value.bid, item.value.ask
-                row["value"]["mid"] = (
-                    str((bid + ask) / 2) if bid is not None and ask is not None else None
-                )
+                # Match the bridge's 80-digit market-data precision independently of the caller.
+                with localcontext(prec=80):
+                    row["value"]["mid"] = (
+                        str((bid + ask) / 2) if bid is not None and ask is not None else None
+                    )
             rows.append(row)
         return {"results": rows}
 
@@ -185,8 +191,8 @@ class SieblyTradingToolkit:
         side: m.Side,
         exchanges: m.Venues | None = None,
         market: m.Market = "spot",
-        quantity: m.Amount | None = None,
-        notional: m.Amount | None = None,
+        quantity: Amount | None = None,
+        notional: Amount | None = None,
         depth: m.Depth | None = None,
     ) -> Result:
         """Walk bridge order books for one base quantity or USD-equivalent quote notional."""
@@ -219,15 +225,16 @@ class SieblyTradingToolkit:
         exchange: m.Exchange,
         symbol: m.Symbol,
         side: m.Side,
-        price: m.Amount,
-        quantity: m.Amount,
+        price: Amount,
+        quantity: Amount,
         market: m.Market = "spot",
     ) -> Result:
         """Round a limit price and base quantity using current public instrument rules."""
         result = self._client.round_order(exchange, symbol, side, price, quantity, market)
         return {**result.model_dump(mode="json"), "warnings": _warnings(exchange, [])}
 
-    def _risk_reasons(self, rounded: m.RoundedOrder, estimate: m.Slippage) -> list[str]:
+    def assess_risk(self, rounded: m.RoundedOrder, estimate: m.Slippage) -> list[str]:
+        """Evaluate bridge snapshots against this session's current limits."""
         reasons = []
         if (
             not rounded.valid
@@ -235,8 +242,9 @@ class SieblyTradingToolkit:
             or not 0 < rounded.risk.notional_usd <= self._limits.max_notional_usd
         ):
             reasons.append("Order exceeds permitted notional or fails bridge validation")
-        if self._used >= self._limits.max_orders:
-            reasons.append("Session order budget exhausted")
+        with self._lock:
+            if self._used >= self._limits.max_orders:
+                reasons.append("Session order budget exhausted")
         rows = estimate.results
         if (
             len(rows) != 1
@@ -260,8 +268,8 @@ class SieblyTradingToolkit:
         exchange: m.Exchange,
         symbol: m.Symbol,
         side: m.Side,
-        price: m.Amount,
-        quantity: m.Amount,
+        price: Amount,
+        quantity: Amount,
         market: m.Market = "spot",
     ) -> Result:
         """Preview a limit order and evaluate rounded notional, depth, spread and session caps."""
@@ -269,8 +277,7 @@ class SieblyTradingToolkit:
         estimate = self._client.estimate_slippage(
             symbol, side, market, quantity=preview.rounded.quantity, exchanges=[exchange]
         )
-        with self._lock:
-            reasons = self._risk_reasons(preview, estimate)
+        reasons = self.assess_risk(preview, estimate)
         return {
             **preview.model_dump(mode="json"),
             "dry_run": True,
@@ -302,8 +309,8 @@ class SieblyTradingToolkit:
         exchange: m.Exchange,
         symbol: m.Symbol,
         side: m.Side,
-        price: m.Amount,
-        quantity: m.Amount,
+        price: Amount,
+        quantity: Amount,
         market: m.Market = "spot",
         confirm_live: StrictBool = False,
     ) -> Result:
@@ -318,9 +325,14 @@ class SieblyTradingToolkit:
             self._used += 1
             if confirm_live:
                 # Reserve before dispatch. A transport failure may hide a successful submission.
-                placed = self._client.place_order(
-                    exchange, symbol, side, price, quantity, market, confirm_live=True
-                )
+                try:
+                    placed = self._client.place_order(
+                        exchange, symbol, side, price, quantity, market, confirm_live=True
+                    )
+                except BridgeRpcError as exc:
+                    if exc.data.get("submitted") is False:
+                        self._used -= 1
+                    raise
                 if placed.dry_run or not placed.submitted or not placed.order_id:
                     raise RiskError("Missing live receipt. Reconcile before retrying.")
                 order_id = placed.order_id
