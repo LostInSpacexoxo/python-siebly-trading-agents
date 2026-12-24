@@ -141,8 +141,11 @@ from siebly_trading_agents.crewai import build_tools
 
 with SieblyTradingToolkit() as session:
     tools = {t.name: t for t in build_tools(session)}
-    print(tools["preview_order"].run(exchange="binance", symbol="BTC/USDT",
-                                    side="buy", price="60000", quantity="0.0002"))
+    print(
+        tools["preview_order"].run(
+            exchange="binance", symbol="BTC/USDT", side="buy", price="60000", quantity="0.0002"
+        )
+    )
 ```
 
 Run `python examples/crewai_preview.py` for a crew with one reviewer, one preview task and a deterministic local tool selection. Pass the wrappers as an agent's `tools` and disable crew caching to fetch fresh market data. [CrewAI tools](https://docs.crewai.com/en/concepts/tools)
