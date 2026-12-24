@@ -8,7 +8,8 @@ account reads and guarded limit orders. LostInSpacexoxo maintains this applicati
 - Use the Python SDK's typed synchronous client and managed stdio bridge. Leave all
   exchange mapping, instrument rules, depth walks, attribution and signing upstream.
 - Return JSON-compatible results with decimal strings and per-venue errors. Rank
-  quotes for the same pair. Expose upstream warnings and disclose the Hyperliquid fee.
+  quotes for the same pair. For a bare base asset, label the USD/USDT/USDC parity
+  assumption. Expose upstream warnings and disclose the Hyperliquid fee.
 - Preview against bridge risk, visible depth, spread, slippage and session limits.
   Serialize writes, enforce both live switches and count uncertain submissions against
   the budget. Only cancel handles issued to this session. Keep credentials in the bridge.
