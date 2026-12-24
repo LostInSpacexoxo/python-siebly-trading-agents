@@ -26,8 +26,16 @@ def test_cli_live_notice_and_unknown_arguments(monkeypatch, capsys):
     bridge_env(monkeypatch)
     assert main(["--live", "list_exchanges"]) == 0
     assert HYPERLIQUID_NOTICE in capsys.readouterr().err
-    assert main(["place_guarded_order", '{"api_key":"forbidden-input"}']) == 2
-    assert "forbidden-input" not in capsys.readouterr().err
+    args = {
+        "exchange": "binance",
+        "symbol": "BTC/USDT",
+        "side": "buy",
+        "price": "99",
+        "quantity": "0.1",
+        "api_key": None,
+    }
+    assert main(["place_guarded_order", json.dumps(args)]) == 2
+    assert "BTC/USDT" not in capsys.readouterr().err
 
 
 def test_cli_session_shares_budget(monkeypatch, capsys):
